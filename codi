@@ -1,0 +1,826 @@
+#include <SFML/Graphics.hpp>
+#include <SFML/Audio.hpp>
+#include <SFML/System.hpp>
+#include <iostream>
+#include <fstream>
+#include <sstream>
+#include <vector>
+#include <string>
+#include <regex>
+#include <stdexcept>
+#include <algorithm>
+#include <cassert>
+#include <ctime>
+#include <cstdlib>
+using namespace std;
+using namespace sf;
+
+// =====================================================================
+// CONSTANTS
+// =====================================================================
+const int Xmax = 1920;
+const int Ymax = 1080;
+const float timeBarStartWidth = 400;
+const float timeBarHeight = 80;
+
+const float AXE_POSITION_LEFT = 700;
+const float AXE_POSITION_RIGHT = 1075;
+const float PLAYER_POSITION_LEFT = 675;
+const float PLAYER_POSITION_RIGHT = 1200;
+const float PLAYER_Y = 720;
+const float AXE_Y = 830;
+
+const int NUM_BRANCHES = 6;
+const int START_LIVES = 3;
+const float FPS_INTERVAL = 0.5f;
+const unsigned int MAX_FPS = 60;
+
+const int NUM_TREES = 5;
+const int NUM_NPC = 8;
+const int LAYER_BACK = 0;
+const int LAYER_FRONT = 1;
+
+const bool DEBUG_NPC = false;
+
+// REPTE 7: temps inicial de cada mode
+const float TIME_RELAXED = 10.0f;
+const float TIME_HARD = 5.0f;
+
+// REPTE 8: fitxer de records
+const string RECORDS_FILE = "./records.csv";
+const int MAX_RECORD_LINES = 1000; // proteccio davant fitxers enormes
+
+enum class Side { LEFT, RIGHT, NONE };
+
+// REPTE 7: mode de joc
+enum class GameMode { RELAXED, HARD };
+
+// =====================================================================
+// REPTE 9: EXCEPCIO PROPIA
+// =====================================================================
+class ResourceLoadException : public runtime_error {
+public:
+    ResourceLoadException(const string& type, const string& path)
+        : runtime_error("No s'ha pogut carregar " + type + ": " + path),
+        type_(type), path_(path) {
+    }
+    const string& type() const { return type_; }
+    const string& path() const { return path_; }
+private:
+    string type_, path_;
+};
+
+// =====================================================================
+// ESTRUCTURES DE DADES
+// =====================================================================
+
+// REPTE 6: dades + sprite de cada branca en una sola estructura
+struct Branch {
+    Sprite sprite;
+    Side side;
+    Branch(Texture& textureParam)
+        : sprite(textureParam), side(Side::NONE)
+    {
+        sprite.setPosition({ -2000, -2000 });
+        sprite.setOrigin({ 220, 20 });
+    }
+};
+
+struct NPC {
+    Sprite sprite;
+    bool active;
+    float speed;
+    int maxHeight;
+    int maxSpeed;
+    float posicioInicialX;
+    int sentit;
+    bool front;
+    NPC(Texture& textureParam, int maxHeightParam, int maxSpeedParam, int sentitParam,
+        float posicioInicialXParam, bool frontParam)
+        : sprite(textureParam), active(false), speed(0),
+        maxHeight(maxHeightParam), maxSpeed(maxSpeedParam),
+        sentit(sentitParam), posicioInicialX(posicioInicialXParam), front(frontParam)
+    {
+    }
+};
+
+struct Tree {
+    Sprite sprite;
+    int layer;
+    Tree(Texture& textureParam, float x, float scale, int layerParam)
+        : sprite(textureParam), layer(layerParam)
+    {
+        sprite.setScale({ scale, scale });
+        float y = 0; // misma altura que el arbre principal
+        sprite.setPosition({ x, y });
+        if (layerParam == LAYER_BACK)
+            sprite.setColor(Color(170, 170, 170));
+    }
+};
+
+struct Resources {
+    Texture textureBackground, textureTree, textureBee, textureCloud;
+    Texture texturePlayer, textureAxe, textureRIP, textureLog, textureBranch;
+    Font font, fontLives;
+    SoundBuffer chopBuffer, deathBuffer, ootBuffer;
+};
+
+struct Sounds {
+    Sound chop, death, outOfTime;
+    Sounds(Resources& r) : chop(r.chopBuffer), death(r.deathBuffer), outOfTime(r.ootBuffer) {}
+};
+
+// REPTE 8: una linia del fitxer de records
+struct RecordEntry {
+    int score;
+    GameMode mode;
+    string date;
+};
+
+struct GameState {
+    bool paused = true;
+    bool inMenu = true;                 // REPTE 7: som al menu de seleccio?
+    GameMode mode = GameMode::RELAXED;  // REPTE 7
+    float startTime = TIME_RELAXED;     // REPTE 7: temps inicial del mode actiu
+    int score = 0;
+    int lives = START_LIVES;
+    float timeRemaining = TIME_RELAXED;
+    Side playerSide = Side::LEFT;
+    bool logActive = false;
+    float logSpeedX = 5000;
+    float logSpeedY = -1500;
+    // REPTE 8
+    vector<RecordEntry> records;
+    int bestScore = 0;                  // millor marca del mode actiu
+    // FPS
+    float fpsTimer = 0;
+    int fpsFrames = 0;
+    int currentFps = 0;
+};
+
+// =====================================================================
+// FUNCIONS AUXILIARS
+// =====================================================================
+
+void centerText(Text& text) {
+    FloatRect r = text.getLocalBounds();
+    text.setOrigin({
+        r.position.x + r.size.x / 2.0f,
+        r.position.y + r.size.y / 2.0f
+        });
+}
+
+string livesString(int lives) {
+    return "Lives = " + string(lives > 0 ? lives : 0, '*');
+}
+
+void logEvent(const string& event, const GameState& state) {
+    cout << "[EVENT] " << event
+        << " | FPS = " << state.currentFps
+        << " | Score = " << state.score
+        << " | Lives = " << state.lives << endl;
+}
+
+void demoDivisioSencera() {
+    int frames = 1;
+    int segons = 2;
+    cout << "--- Divisio sencera ---" << endl;
+    cout << "1 / 2 (int / int)                  = " << frames / segons << "  <- error: trunca a 0" << endl;
+    cout << "static_cast<float>(1) / 2          = " << static_cast<float>(frames) / segons << "  <- correcte" << endl;
+    cout << "-----------------------" << endl;
+}
+
+// REPTE 7: dades associades a cada mode (un sol lloc on canviar-les)
+string modeName(GameMode m) {
+    switch (m) {
+    case GameMode::RELAXED: return "RELAXED";
+    case GameMode::HARD:    return "HARD";
+    }
+    return "RELAXED";
+}
+
+float modeStartTime(GameMode m) {
+    switch (m) {
+    case GameMode::RELAXED: return TIME_RELAXED;
+    case GameMode::HARD:    return TIME_HARD;
+    }
+    return TIME_RELAXED;
+}
+
+// Data d'avui en format AAAA-MM-DD
+string today() {
+    time_t t = time(nullptr);
+    tm tmv{};
+#ifdef _WIN32
+    localtime_s(&tmv, &t);
+#else
+    localtime_r(&t, &tmv);
+#endif
+    char buf[16];
+    strftime(buf, sizeof(buf), "%Y-%m-%d", &tmv);
+    return string(buf);
+}
+
+// =====================================================================
+// CARREGA DE RECURSOS (REPTE 1 + REPTE 9: excepcions)
+// =====================================================================
+
+void loadTex(Texture& texture, const string& path) {
+    if (!texture.loadFromFile(path))
+        throw ResourceLoadException("textura", path);
+    cout << "[OK] Textura carregada: " << path
+        << " (" << texture.getSize().x << "x" << texture.getSize().y << ")" << endl;
+}
+
+void loadFont(Font& font, const string& path) {
+    if (!font.openFromFile(path))
+        throw ResourceLoadException("font", path);
+    cout << "[OK] Font carregada: " << path << endl;
+}
+
+void loadSound(SoundBuffer& buffer, const string& path) {
+    if (!buffer.loadFromFile(path))
+        throw ResourceLoadException("so", path);
+    cout << "[OK] So carregat: " << path << endl;
+}
+
+// Llença ResourceLoadException al primer recurs que falli.
+// Es captura a main(), que es el punt on es pot decidir aturar el joc.
+void loadResources(Resources& r) {
+    loadTex(r.textureBackground, "./graphics/background.png");
+    loadTex(r.textureTree, "./graphics/tree.png");
+    loadTex(r.textureBee, "./graphics/bee.png");
+    loadTex(r.textureCloud, "./graphics/cloud.png");
+    loadTex(r.textureBranch, "./graphics/branch.png");
+    loadTex(r.texturePlayer, "./graphics/player.png");
+    loadTex(r.textureAxe, "./graphics/axe.png");
+    loadTex(r.textureRIP, "./graphics/rip.png");
+    loadTex(r.textureLog, "./graphics/log.png");
+    loadFont(r.font, "./fonts/KOMIKAP_.ttf");
+    loadFont(r.fontLives, "./fonts/28 Days Later.ttf");
+    loadSound(r.chopBuffer, "./sound/chop.wav");
+    loadSound(r.deathBuffer, "./sound/death.wav");
+    loadSound(r.ootBuffer, "./sound/out_of_time.wav");
+}
+
+// =====================================================================
+// REPTE 8: RECORDS PERSISTENTS (CSV: puntuacio,mode,data)
+// =====================================================================
+
+// Llegeix el fitxer. Casos: inexistent (primer cop), buit, linies malmeses.
+// Les linies invalides es salten amb continue; si hi ha massa linies, break.
+void loadRecords(const string& path, vector<RecordEntry>& entries) {
+    ifstream file(path);
+    if (!file.is_open()) {
+        cout << "[RECORD] No existeix " << path << " (primera execucio). Es crearà en guardar un record." << endl;
+        return;
+    }
+
+    const regex lineFormat(R"(^(\d{1,6}),(RELAXED|HARD),(\d{4}-\d{2}-\d{2})$)");
+    string line;
+    int lineNumber = 0, invalid = 0;
+
+    while (getline(file, line)) {
+        lineNumber++;
+        if (lineNumber > MAX_RECORD_LINES) {
+            cout << "[RECORD] Fitxer massa llarg: s'ignora a partir de la linia " << lineNumber << endl;
+            break;
+        }
+        if (!line.empty() && line.back() == '\r') line.pop_back(); // fitxers de Windows
+        if (line.empty()) continue;
+
+        smatch m;
+        if (!regex_match(line, m, lineFormat)) {
+            invalid++;
+            cout << "[RECORD] Linia " << lineNumber << " invalida, s'ignora: \"" << line << "\"" << endl;
+            continue;
+        }
+        entries.push_back({ stoi(m[1].str()),
+                            m[2].str() == "HARD" ? GameMode::HARD : GameMode::RELAXED,
+                            m[3].str() });
+    }
+
+    if (entries.empty() && invalid == 0)
+        cout << "[RECORD] El fitxer " << path << " esta buit." << endl;
+    else
+        cout << "[RECORD] " << entries.size() << " marques valides carregades"
+        << (invalid > 0 ? " (" + to_string(invalid) + " linies descartades)" : "") << endl;
+}
+
+// Afegeix una linia al final del fitxer (el crea si no existeix)
+void saveRecord(const string& path, const RecordEntry& e) {
+    ofstream file(path, ios::app);
+    if (!file.is_open())
+        throw runtime_error("No es pot obrir " + path + " per escriure");
+    file << e.score << ',' << modeName(e.mode) << ',' << e.date << '\n';
+    if (!file.good())
+        throw runtime_error("Error escrivint a " + path);
+}
+
+// Operacio d'agregacio: recorregut amb acumulador (maxim) filtrat per mode
+int bestScore(const vector<RecordEntry>& entries, GameMode mode) {
+    int best = 0;
+    for (const RecordEntry& e : entries) {
+        if (e.mode != mode) continue;
+        best = max(best, e.score);
+    }
+    return best;
+}
+
+// =====================================================================
+// HUD
+// =====================================================================
+
+struct Hud {
+    Text messageText, scoreText, livesText, fpsText, recordText, modeText;
+    RectangleShape livesPanel, timeBar;
+
+    Hud(Resources& r)
+        : messageText(r.font), scoreText(r.font), livesText(r.fontLives), fpsText(r.font),
+        recordText(r.font), modeText(r.font),
+        livesPanel(Vector2f(340, 85)), timeBar(Vector2f(timeBarStartWidth, timeBarHeight))
+    {
+        messageText.setCharacterSize(60);
+        messageText.setFillColor(Color::White);
+        messageText.setPosition({ Xmax / 2.0f, Ymax / 2.0f });
+
+        scoreText.setCharacterSize(100);
+        scoreText.setString("Score = 0");
+        scoreText.setFillColor(Color::White);
+        scoreText.setPosition({ 20, 20 });
+
+        livesPanel.setFillColor(Color(0, 0, 0, 150));
+        livesPanel.setPosition({ 10, 135 });
+
+        livesText.setCharacterSize(60);
+        livesText.setString(livesString(START_LIVES));
+        livesText.setFillColor(Color::White);
+        livesText.setPosition({ 25, 140 });
+
+        fpsText.setCharacterSize(50);
+        fpsText.setString("FPS: 0");
+        fpsText.setFillColor(Color::White);
+        fpsText.setPosition({ Xmax - 300.0f, 20 });
+
+        // REPTE 8: record al HUD
+        recordText.setCharacterSize(45);
+        recordText.setString("Best = 0");
+        recordText.setFillColor(Color::Yellow);
+        recordText.setPosition({ Xmax - 420.0f, 85 });
+
+        // REPTE 7: indicador de dificultat
+        modeText.setCharacterSize(40);
+        modeText.setString("Mode: RELAXED");
+        modeText.setFillColor(Color::White);
+        modeText.setPosition({ 20, 235 });
+
+        timeBar.setFillColor(Color::Red);
+        timeBar.setPosition({ Xmax / 2 - timeBarStartWidth / 2, 980 });
+    }
+};
+
+// =====================================================================
+// ESCENA
+// =====================================================================
+
+struct Scene {
+    Sprite background, tree, player, axe, rip, log;
+    Tree forest[NUM_TREES];
+    NPC npcs[NUM_NPC];
+    vector<Branch> branches;   // REPTE 6: contenidor dinamic
+
+    Scene(Resources& r)
+        : background(r.textureBackground), tree(r.textureTree), player(r.texturePlayer),
+        axe(r.textureAxe), rip(r.textureRIP), log(r.textureLog),
+        forest{
+            Tree(r.textureTree, -130, 1.0f, LAYER_BACK),
+            Tree(r.textureTree, 120, 1.0f, LAYER_BACK),
+            Tree(r.textureTree, 1500, 1.0f, LAYER_BACK),
+            Tree(r.textureTree, 1750, 1.0f, LAYER_BACK),
+            Tree(r.textureTree, 1770, 1.0f, LAYER_FRONT)
+        },
+        npcs{
+            NPC(r.textureBee, 1000, 400, -1, 2000, true),
+            NPC(r.textureBee, 600, 300, 1, -200, true),
+            NPC(r.textureBee, 800, 250, -1, 2000, false),
+            NPC(r.textureCloud, 100, 150, 1, -200, false),
+            NPC(r.textureCloud, 250, 150, 1, -200, false),
+            NPC(r.textureCloud, 500, 150, 1, -200, false),
+            NPC(r.textureCloud, 350, 100, -1, 2000, false),
+            NPC(r.textureCloud, 150, 120, -1, 2000, false)
+        }
+    {
+        background.setPosition({ 0, 0 });
+        tree.setPosition({ 810, 0 });
+        player.setPosition({ PLAYER_POSITION_LEFT, PLAYER_Y });
+        axe.setPosition({ 2000, AXE_Y });
+        rip.setPosition({ 600, 2000 });
+        log.setPosition({ 810, 720 });
+
+        branches.reserve(NUM_BRANCHES);   // evita reallocacions
+        for (int i = 0; i < NUM_BRANCHES; i++)
+            branches.emplace_back(r.textureBranch);
+    }
+};
+
+// =====================================================================
+// LOGICA DEL JOC
+// =====================================================================
+
+// REPTE 9: invariants. Nomes actius en mode Debug (desapareixen amb NDEBUG).
+void checkInvariants(const GameState& state, const Scene& scene) {
+    assert(state.lives >= 0 && state.lives <= START_LIVES);
+    assert(state.timeRemaining >= 0.0f);
+    assert(static_cast<int>(scene.branches.size()) == NUM_BRANCHES);
+}
+
+void updateNPC(NPC& npc, float dt) {
+    assert(npc.maxSpeed > 0 && npc.maxHeight > 0); // rand() % 0 seria un crash
+    if (!npc.active) {
+        npc.speed = ((rand() % npc.maxSpeed) + npc.maxSpeed / 2) * npc.sentit;
+        float height = rand() % npc.maxHeight;
+        npc.sprite.setPosition({ npc.posicioInicialX, height });
+        npc.active = true;
+        if (DEBUG_NPC)
+            cout << "[NPC] activat: y=" << height << " velocitat=" << npc.speed << endl;
+    }
+    else {
+        npc.sprite.setPosition({ npc.sprite.getPosition().x + npc.speed * dt, npc.sprite.getPosition().y });
+        if (npc.sprite.getPosition().x < -200 || npc.sprite.getPosition().x > 2000)
+            npc.active = false;
+    }
+}
+
+// Desplaça les branques cap avall. Aqui cal l'index (branches[j-1]),
+// per aixo no es pot fer amb un for per interval.
+void updateBranches(vector<Branch>& branches) {
+    for (size_t j = branches.size() - 1; j > 0; j--)
+        branches[j].side = branches[j - 1].side;
+
+    int r = rand() % 5;
+    switch (r) {
+    case 0: branches[0].side = Side::LEFT; break;
+    case 1: branches[0].side = Side::RIGHT; break;
+    default: branches[0].side = Side::NONE;
+    }
+}
+
+// REPTE 6: for per interval; l'altura s'acumula perque no hi ha index
+void updateBranchSprites(vector<Branch>& branches) {
+    float height = 0;
+    for (Branch& b : branches) {
+        if (b.side == Side::LEFT) {
+            b.sprite.setPosition({ 610, height });
+            b.sprite.setRotation(degrees(180));
+        }
+        else if (b.side == Side::RIGHT) {
+            b.sprite.setPosition({ 1330, height });
+            b.sprite.setRotation(degrees(0));
+        }
+        else {
+            b.sprite.setPosition({ 3000, height });
+        }
+        height += 150;
+    }
+}
+
+// REPTE 7: text del menu / pantalla de mode
+void showMenu(GameState& state, Hud& hud) {
+    state.paused = true;
+    state.inMenu = true;
+    hud.messageText.setString(
+        "Choose mode:\n"
+        "1 - RELAXED (" + to_string(static_cast<int>(TIME_RELAXED)) + " s)\n"
+        "2 - HARD (" + to_string(static_cast<int>(TIME_HARD)) + " s)\n"
+        "Enter - start");
+    centerText(hud.messageText);
+}
+
+// REPTE 7: SELECCIO del mode -> aqui s'assigna startTime i es deixa
+// timeRemaining preparat (la barra es veu plena abans de comencar).
+void setMode(GameMode mode, GameState& state, Hud& hud) {
+    state.mode = mode;
+    state.startTime = modeStartTime(mode);
+    state.timeRemaining = state.startTime;
+    state.bestScore = bestScore(state.records, mode);
+    hud.modeText.setString("Mode: " + modeName(mode) + " (" + to_string(static_cast<int>(state.startTime)) + " s)");
+    hud.recordText.setString("Best = " + to_string(state.bestScore));
+    hud.timeBar.setSize(Vector2f(timeBarStartWidth, timeBarHeight));
+    cout << "[MODE] Seleccionat " << modeName(mode) << " (" << state.startTime << " s)" << endl;
+}
+
+// INICI i REINICI de partida: timeRemaining torna a startTime del mode actiu
+void startNewGame(GameState& state, Scene& scene, Hud& hud) {
+    state.paused = false;
+    state.inMenu = false;
+    state.score = 0;
+    state.lives = START_LIVES;
+    state.timeRemaining = state.startTime;
+    state.playerSide = Side::LEFT;
+    state.logActive = false;
+
+    for (Branch& b : scene.branches)
+        b.side = Side::NONE;
+
+    scene.rip.setPosition({ 675, 2000 });
+    scene.player.setPosition({ PLAYER_POSITION_LEFT, PLAYER_Y });
+    scene.axe.setPosition({ 2000, AXE_Y });
+    scene.log.setPosition({ 810, 720 });
+
+    hud.scoreText.setString("Score = 0");
+    hud.livesText.setString(livesString(state.lives));
+    logEvent("Inici de partida (" + modeName(state.mode) + ")", state);
+}
+
+// REPTE 8: final de partida comu. Desa el record si s'ha superat.
+void finishRun(GameState& state, Hud& hud, const string& title) {
+    bool newRecord = state.score > state.bestScore;
+    if (newRecord) {
+        RecordEntry entry{ state.score, state.mode, today() };
+        state.records.push_back(entry);
+        state.bestScore = state.score;
+        hud.recordText.setString("Best = " + to_string(state.bestScore));
+        try {
+            saveRecord(RECORDS_FILE, entry);
+            cout << "[RECORD] Nou record (" << modeName(state.mode) << "): " << state.score << " desat a " << RECORDS_FILE << endl;
+        }
+        catch (const exception& ex) {
+            cout << "[ERROR] No s'ha pogut desar el record: " << ex.what() << endl;
+        }
+    }
+    string msg = title;
+    if (newRecord) msg += "\nNEW RECORD!";
+    msg += "\nEnter: retry   M: menu";
+    hud.messageText.setString(msg);
+    centerText(hud.messageText);
+}
+
+void chopTree(Side side, GameState& state, Scene& scene, Sounds& sounds) {
+    state.playerSide = side;
+    if (side == Side::LEFT) {
+        scene.player.setPosition({ PLAYER_POSITION_LEFT, PLAYER_Y });
+        scene.axe.setPosition({ AXE_POSITION_LEFT, AXE_Y });
+        state.logSpeedX = 5000;
+    }
+    else {
+        scene.player.setPosition({ PLAYER_POSITION_RIGHT, PLAYER_Y });
+        scene.axe.setPosition({ AXE_POSITION_RIGHT, AXE_Y });
+        state.logSpeedX = -5000;
+    }
+    state.score++;
+    state.timeRemaining += (2.0f / state.score) + 0.15f;
+    updateBranches(scene.branches);
+    scene.log.setPosition({ 810, 720 });
+    state.logSpeedY = -1500;
+    state.logActive = true;
+    sounds.chop.play();
+    logEvent("Tall", state);
+}
+
+void updateFps(float dtSec, GameState& state, Hud& hud) {
+    if (dtSec > 0.0f) {
+        state.fpsFrames++;
+        state.fpsTimer += dtSec;
+    }
+    if (state.fpsTimer >= FPS_INTERVAL) {
+        state.currentFps = static_cast<int>(static_cast<float>(state.fpsFrames) / state.fpsTimer);
+        hud.fpsText.setString("FPS: " + to_string(state.currentFps));
+        state.fpsFrames = 0;
+        state.fpsTimer = 0;
+    }
+}
+
+// La barra s'escala amb startTime: sempre comença plena, sigui quin sigui el mode
+void updateTimeBar(float dtSec, GameState& state, Scene&, Hud& hud, Sounds& sounds) {
+    const float timeBarWidthPerSecond = timeBarStartWidth / state.startTime;
+    state.timeRemaining -= dtSec;
+    float width = timeBarWidthPerSecond * state.timeRemaining;
+    if (width < 0) width = 0;
+    hud.timeBar.setSize(Vector2f(width, timeBarHeight));
+
+    if (state.timeRemaining <= 0) {
+        state.timeRemaining = 0;   // manté l'invariant timeRemaining >= 0
+        state.paused = true;
+        sounds.outOfTime.play();
+        finishRun(state, hud, "Out of time!");
+        logEvent("Fi de partida: temps esgotat", state);
+    }
+}
+
+void updateLog(float dtSec, GameState& state, Scene& scene) {
+    if (!state.logActive) return;
+    Vector2f pos = scene.log.getPosition();
+    pos.x += state.logSpeedX * dtSec;
+    pos.y += state.logSpeedY * dtSec;
+    scene.log.setPosition(pos);
+    if (pos.x < -200 || pos.x > Xmax + 200) {
+        state.logActive = false;
+        scene.log.setPosition({ 810, 720 });
+    }
+}
+
+void checkCollision(GameState& state, Scene& scene, Hud& hud, Sounds& sounds) {
+    if (state.paused) return;
+    if (scene.branches.back().side != state.playerSide) return;
+
+    state.lives--;
+    sounds.death.play();
+    if (state.lives > 0) {
+        scene.branches[NUM_BRANCHES - 1].side = Side::NONE;
+        scene.branches[NUM_BRANCHES - 2].side = Side::NONE;
+        updateBranchSprites(scene.branches);
+        hud.livesText.setString(livesString(state.lives));
+        logEvent("Vida perduda", state);
+    }
+    else {
+        state.paused = true;
+        hud.livesText.setString(livesString(0));
+        scene.rip.setPosition({ 525, 760 });
+        scene.player.setPosition({ 2000, 660 });
+        scene.axe.setPosition({ 2000, AXE_Y });
+        // REPTE 9: <-- PUNT DE RUPTURA AQUI (linia de "SQUISHED!")
+        finishRun(state, hud, "SQUISHED! Game over");
+        logEvent("Fi de partida: sense vides", state);
+    }
+}
+
+void updateGame(float dtSec, GameState& state, Scene& scene, Hud& hud, Sounds& sounds) {
+    for (NPC& npc : scene.npcs)
+        updateNPC(npc, dtSec);
+
+    stringstream ss;
+    ss << "Score = " << state.score;
+    hud.scoreText.setString(ss.str());
+    hud.livesText.setString(livesString(state.lives));
+
+    updateTimeBar(dtSec, state, scene, hud, sounds);
+    updateBranchSprites(scene.branches);
+    updateLog(dtSec, state, scene);
+    checkCollision(state, scene, hud, sounds);
+
+    checkInvariants(state, scene);
+}
+
+// =====================================================================
+// INPUT
+// =====================================================================
+
+void handleInput(RenderWindow& window, GameState& state, Scene& scene, Hud& hud, Sounds& sounds) {
+    while (const optional event = window.pollEvent()) {
+        if (event->is<Event::Closed>()) {
+            window.close();
+        }
+        else if (const auto* keyPressed = event->getIf<Event::KeyPressed>()) {
+            const auto code = keyPressed->scancode;
+
+            if (code == Keyboard::Scancode::Escape) {
+                window.close();
+            }
+            else if (state.inMenu) {
+                // REPTE 7: menu de seleccio de mode amb switch
+                switch (code) {
+                case Keyboard::Scancode::Num1:
+                    setMode(GameMode::RELAXED, state, hud);
+                    break;
+                case Keyboard::Scancode::Num2:
+                    setMode(GameMode::HARD, state, hud);
+                    break;
+                case Keyboard::Scancode::Enter:
+                    startNewGame(state, scene, hud);
+                    break;
+                default:
+                    break;
+                }
+            }
+            else if (state.paused) {
+                // Game over: Enter = reinici (mateix mode), M = tornar al menu
+                if (code == Keyboard::Scancode::Enter)
+                    startNewGame(state, scene, hud);
+                else if (code == Keyboard::Scancode::M)
+                    showMenu(state, hud);
+            }
+            else {
+                if (code == Keyboard::Scancode::Left)
+                    chopTree(Side::LEFT, state, scene, sounds);
+                else if (code == Keyboard::Scancode::Right)
+                    chopTree(Side::RIGHT, state, scene, sounds);
+            }
+        }
+        else if (const auto* keyReleased = event->getIf<Event::KeyReleased>()) {
+            if (keyReleased->scancode == Keyboard::Scancode::Left ||
+                keyReleased->scancode == Keyboard::Scancode::Right) {
+                scene.axe.setPosition({ 2000, scene.axe.getPosition().y });
+            }
+        }
+    }
+}
+
+// =====================================================================
+// RENDER
+// =====================================================================
+
+// REPTE 9: continue per saltar els NPC que no toquen en aquesta capa
+void drawNPCs(RenderWindow& window, Scene& scene, bool front) {
+    for (const NPC& npc : scene.npcs) {
+        if (npc.front != front) continue;
+        window.draw(npc.sprite);
+    }
+}
+
+void drawForest(RenderWindow& window, Scene& scene, int layer) {
+    for (const Tree& t : scene.forest) {
+        if (t.layer != layer) continue;
+        window.draw(t.sprite);
+    }
+}
+
+void drawHud(RenderWindow& window, Hud& hud, const GameState& state) {
+    window.draw(hud.scoreText);
+    window.draw(hud.livesPanel);
+    window.draw(hud.livesText);
+    window.draw(hud.fpsText);
+    window.draw(hud.recordText);
+    window.draw(hud.modeText);
+    window.draw(hud.timeBar);
+    if (state.paused)
+        window.draw(hud.messageText);
+}
+
+void drawScene(RenderWindow& window, Scene& scene, Hud& hud, const GameState& state) {
+    window.clear();
+    window.draw(scene.background);
+
+    drawNPCs(window, scene, false);
+    drawForest(window, scene, LAYER_BACK);
+    window.draw(scene.tree);
+    for (const Branch& b : scene.branches)   // REPTE 6: for per interval
+        window.draw(b.sprite);
+    window.draw(scene.player);
+    window.draw(scene.axe);
+    window.draw(scene.rip);
+    if (state.logActive)
+        window.draw(scene.log);
+    drawForest(window, scene, LAYER_FRONT);
+    drawNPCs(window, scene, true);
+
+    drawHud(window, hud, state);
+    window.display();
+}
+
+// =====================================================================
+// MAIN
+// =====================================================================
+
+int main()
+{
+    srand((int)time(0));
+
+    Resources resources;
+    try {
+        loadResources(resources);
+    }
+    catch (const ResourceLoadException& e) {
+        cout << "[ERROR] " << e.what() << endl;
+        cout << "        Tipus: " << e.type() << " | Ruta: " << e.path() << endl;
+        cout << "        Comprova que el directori de treball conte les carpetes graphics/, fonts/ i sound/." << endl;
+        return 1;
+    }
+
+    demoDivisioSencera();
+
+    RenderWindow window(VideoMode({ Xmax, Ymax }), "Timber!!!", Style::Default);
+    window.setKeyRepeatEnabled(false);
+    window.setFramerateLimit(MAX_FPS);
+
+    Hud hud(resources);
+    Scene scene(resources);
+    Sounds sounds(resources);
+    GameState state;
+    Clock clock;
+
+    // REPTE 8: llegir records en iniciar. Qualsevol error inesperat no atura el joc.
+    try {
+        loadRecords(RECORDS_FILE, state.records);
+    }
+    catch (const exception& e) {
+        cout << "[ERROR] No s'han pogut llegir els records: " << e.what() << endl;
+        state.records.clear();
+    }
+
+    setMode(GameMode::RELAXED, state, hud);
+    showMenu(state, hud);
+
+    while (window.isOpen())
+    {
+        handleInput(window, state, scene, hud, sounds);
+
+        float dtSec = clock.restart().asSeconds();
+        updateFps(dtSec, state, hud);
+        if (!state.paused)
+            updateGame(dtSec, state, scene, hud, sounds);
+
+        drawScene(window, scene, hud, state);
+    }
+    return 0;
+}
+
