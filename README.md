@@ -1,97 +1,70 @@
 # Timber!!! (SFML 3)
 
-Versió ampliada del joc **Timber**, feta amb **C++ i SFML 3**. Talla l'arbre amb les fletxes, esquiva les branques i aguanta el màxim de temps possible.
+Aquest és el nostre Timber, fet amb C++ i SFML 3 per a l'assignatura de [NOM ASSIGNATURA]. Partíem del joc base i hi hem anat afegint els reptes, fins a tenir una versió força més completa que l'original. Es talla l'arbre, s'esquiven les branques i s'intenta aguantar el màxim de temps.
 
+Web del projecte: https://EL_TEU_USUARI.github.io/timber-sfml/
+Descàrrega: Release v1.0 (a la pestanya Releases)
 
 ## Com es juga
 
-| Tecla | Acció |
-|---|---|
-| `1` / `2` | Triar mode al menú (RELAXED 10 s / HARD 5 s) |
-| `Enter` | Començar o reiniciar la partida |
-| `←` / `→` | Tallar l'arbre per l'esquerra o per la dreta |
-| `M` | Tornar al menú (en acabar la partida) |
-| `Esc` | Sortir |
+- `1` / `2`: triar mode al menú (RELAXED 10 s o HARD 5 s)
+- `Enter`: començar o reiniciar
+- `←` / `→`: tallar per l'esquerra o per la dreta
+- `M`: tornar al menú quan s'acaba la partida
+- `Esc`: sortir
 
-- Tens **3 vides**, que es veuen al HUD com una estrella (`*`) per vida.
-- Perds una vida si una branca t'arriba al costat.
-- La barra de temps baixa sempre, i cada tall en suma una mica.
-- La partida acaba quan et quedes sense vides o sense temps.
-- El joc va limitat a **60 FPS** i mostra els FPS actuals a la cantonada.
-- El **rècord** de cada mode es guarda a `records.csv` i es mostra al HUD (`Best = ...`).
+Tens 3 vides (al HUD surt un `*` per cada una) i en perds una cada cop que una branca et toca. La barra de temps sempre va baixant, però cada tall te'n retorna una mica. Si et quedes sense vides o sense temps, s'acaba. El rècord de cada mode es guarda a `records.csv` i surt al HUD com a `Best`.
 
-## Vídeo de demostració
+Al `docs/` hi ha un vídeo d'una partida (`timber.mp4`).
 
-Hi ha una gravació de la partida a la web del projecte (`docs/timber.mp4`).
+## Què hem fet
 
-## Reptes i ampliacions
+- **Repte 1:** carreguem tots els recursos i si en falta algun ho diu per consola i el joc s'atura.
+- **Repte 2:** més NPC (abelles i núvols) amb un `struct NPC`.
+- **Repte 3:** un bosc d'arbres decoratius amb `struct Tree`, en dues capes per donar profunditat.
+- **Repte 4:** les vides amb una font pròpia i un panell semitransparent al darrere.
+- **Repte 5:** comptador d'FPS (limitat a 60) i missatges d'esdeveniments per consola.
+- **Repte 6:** les branques passen a ser un `vector<Branch>` i es recorren amb `for` per interval.
+- **Repte 7:** dos modes, RELAXED i HARD, que canvien el temps inicial.
+- **Repte 8:** rècords persistents en un CSV, validant cada línia amb una regex.
+- **Repte 9:** una excepció pròpia per als recursos, `assert` per als invariants i `continue` en alguns bucles.
 
-| Repte | Descripció | Estat |
-|---|---|---|
-| 1 | Recursos propis i càrrega amb comprovació d'errors | ✅ |
-| 2 | Més NPC (abelles i núvols) amb `struct NPC` | ✅ |
-| 3 | Bosc d'arbres amb `struct Tree` i array estàtic | ✅ |
-| 4 | Vides amb font pròpia i panell semitransparent | ✅ |
-| 5 | Indicador d'FPS (límit 60) i missatges per consola | ✅ |
-| 6 | Branques amb `struct Branch` i `vector` | ✅ |
-| 7 | Dos modes de joc (RELAXED i HARD) | ✅ |
-| 8 | Rècord persistent en fitxer (`records.csv`) | ✅ |
-| 9 | Depuració: excepcions pròpies, `assert` i punts de ruptura | ✅ |
+Cada repte té el seu issue i els issues estan agrupats en milestones (Nivell 1, Nivell 2 i Entrega v1.0).
 
-Cada repte i cada ampliació té el seu *issue*, agrupats en *milestones* per nivell (Nivell 1, Nivell 2 i Entrega v1.0).
+[AFEGEIX AQUÍ 2-3 LÍNIES: quin repte us va costar més i per què, p. ex. "El de la regex ens va donar guerra perquè..."]
 
 ## Estructura del repositori
 
 ```
-TimberSFML3_final.cpp   Codi font (un sol fitxer, organitzat en funcions)
-graphics/               Imatges (fons, arbre, jugador, branques...)
-fonts/                  Fonts (KOMIKAP_.ttf, 28 Days Later.ttf)
-sound/                  Sons (chop, death, out_of_time)
-records.csv             Rècords (es crea sol en superar-ne un)
-docs/                   Web de GitHub Pages
-  ├─ index.html         Presentació, vídeo i diagrames
-  ├─ timber.mp4         Vídeo de la partida
-  └─ captura.png        Captura del joc
+TimberSFML3_final.cpp   el codi, tot en un fitxer però separat en funcions
+graphics/  fonts/  sound/
+records.csv             es crea sol quan es supera un rècord
+docs/                   la web (index.html, timber.mp4, captura.png)
 README.md
 ```
 
-### Estructures principals
+Dins del codi hi ha uns quants structs que organitzen el joc: `Resources` (textures, fonts i sons), `Scene` (sprites, bosc, NPC i branques), `Hud` (textos i barres), `GameState` (puntuació, vides, temps, mode i rècords), i `Branch`, `NPC` i `Tree` per als elements individuals.
 
-| Estructura | Què guarda |
-|---|---|
-| `Branch` | Sprite i costat (`LEFT`, `RIGHT`, `NONE`) de cada branca |
-| `NPC` | Sprite, velocitat, alçada, sentit i capa (davant o darrere) |
-| `Tree` | Sprite i capa de cada arbre decoratiu |
-| `Resources` | Textures, fonts i sons (han de viure tant com el joc) |
-| `GameState` | Puntuació, vides, temps, mode, rècords i FPS |
-| `Hud` | Textos, panell de vides i barra de temps |
-| `Scene` | Sprites de l'escena, bosc, NPC i branques |
-
-### Format de `records.csv`
-
-Una línia per rècord: `puntuació,mode,data`
+El `records.csv` té una línia per rècord, amb el format `puntuació,mode,data`:
 
 ```
 45,RELAXED,2026-11-19
 12,HARD,2026-11-19
 ```
 
-Les línies amb un format incorrecte s'ignoren i el joc ho indica per consola.
+Si una línia està malament, el joc l'ignora i ho avisa per consola.
 
-## Com compilar
+## Com compilar-lo
 
-1. **Visual Studio 2022** amb el workload *Desenvolupament d'escriptori amb C++*.
-2. Instal·la **SFML 3** i enllaça `sfml-graphics`, `sfml-window`, `sfml-system` i `sfml-audio`.
-3. Compila amb **C++17** o superior.
-4. Deixa les carpetes `graphics/`, `fonts/` i `sound/` al directori de treball.
-5. Executa. Si falta algun recurs, el joc ho diu per consola i s'atura sense petar.
-
+1. Visual Studio 2022 amb el workload de C++ d'escriptori.
+2. Instal·lar SFML 3 i enllaçar `sfml-graphics`, `sfml-window`, `sfml-system` i `sfml-audio`.
+3. Compilar amb C++17 o superior.
+4. Executar des d'una carpeta que tingui `graphics/`, `fonts/` i `sound/`.
 
 ## Autors
 
-- EL_TEU_NOM i EL_NOM_DE_LA_PARELLA (cicle DAM)
-- Professor convidat al repositori: `rblanch8`
+EL_TEU_NOM i EL_NOM_DE_LA_PARELLA (DAM). El professor (`rblanch8`) està convidat al repositori.
 
 ## Llicència
 
-Projecte acadèmic. Els recursos gràfics i sonors són de l'alumnat o d'ús lliure; consulta els crèdits de cada fitxer.
+Projecte acadèmic. Els recursos gràfics i sonors són nostres o d'ús lliure.
