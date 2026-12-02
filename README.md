@@ -86,11 +86,6 @@ Les línies amb un format incorrecte s'ignoren i el joc ho indica per consola.
 4. Deixa les carpetes `graphics/`, `fonts/` i `sound/` al directori de treball.
 5. Executa. Si falta algun recurs, el joc ho diu per consola i s'atura sense petar.
 
-## Com executar la release
-
-1. Descarrega el `.zip` de la [release v1.0](https://github.com/EL_TEU_USUARI/EL_TEU_REPO/releases/tag/v1.0).
-2. Descomprimeix-lo en una carpeta.
-3. Executa `timber.exe`. Les DLL de SFML i les carpetes de recursos han d'estar al costat de l'executable.
 
 ## Autors
 
