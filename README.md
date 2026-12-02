@@ -1,9 +1,6 @@
 # Timber!!! (SFML 3)
 
-Aquest és el nostre Timber, fet amb C++ i SFML 3 per a l'assignatura de [NOM ASSIGNATURA]. Partíem del joc base i hi hem anat afegint els reptes, fins a tenir una versió força més completa que l'original. Es talla l'arbre, s'esquiven les branques i s'intenta aguantar el màxim de temps.
-
-Web del projecte: https://EL_TEU_USUARI.github.io/timber-sfml/
-Descàrrega: Release v1.0 (a la pestanya Releases)
+Aquest és el nostre Timber, fet amb C++ i SFML 3 per a l'assignatura de Programacio. Partíem del joc base i hi hem anat afegint els reptes, fins a tenir una versió força més completa que l'original. Es talla l'arbre, s'esquiven les branques i s'intenta aguantar el màxim de temps.
 
 ## Com es juga
 
