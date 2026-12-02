@@ -2,13 +2,6 @@
 
 Versió ampliada del joc **Timber**, feta amb **C++ i SFML 3**. Talla l'arbre amb les fletxes, esquiva les branques i aguanta el màxim de temps possible.
 
-| | |
-|---|---|
-| 🌐 **Web del projecte** | https://EL_TEU_USUARI.github.io/EL_TEU_REPO/ |
-| 📦 **Descàrrega (release v1.0)** | https://github.com/EL_TEU_USUARI/EL_TEU_REPO/releases/tag/v1.0 |
-| 🗂️ **Issues i milestones** | https://github.com/EL_TEU_USUARI/EL_TEU_REPO/issues |
-
-![Captura del joc](docs/captura.png)
 
 ## Com es juga
 
